@@ -906,6 +906,25 @@
       return "bg-amber-100 text-amber-900";
     }
 
+    // ---- Keep the current page across reloads: #<view>[/<ticketId>[/<detailTab>]] ----
+    const NAV_VIEWS = ["dashboard", "claims", "payouts", "settings"];
+    function persistNav() {
+      try {
+        const parts = [uiState.view];
+        if (uiState.view === "claims" && uiState.selectedId) {
+          parts.push(encodeURIComponent(uiState.selectedId));
+          if (uiState.detailTab && uiState.detailTab !== "overview") parts.push(encodeURIComponent(uiState.detailTab));
+        }
+        history.replaceState(null, "", "#" + parts.join("/"));
+      } catch {}
+    }
+    function restoreNav() {
+      const [v, id, tab] = location.hash.replace(/^#/, "").split("/").map(x => { try { return decodeURIComponent(x); } catch { return ""; } });
+      if (!NAV_VIEWS.includes(v)) return;
+      uiState.view = v;
+      if (v === "claims" && id) { uiState.selectedId = id; if (["overview", "resolution", "messages"].includes(tab)) uiState.detailTab = tab; }
+    }
+
     // ---- Top Nav & RBAC Banner ----
     function switchView(v) {
       if (v === "settings" && !isOwnerRole()) {
@@ -927,6 +946,7 @@
         }
       });
       renderAllActive();
+      persistNav();
     }
 
     async function handleRoleChange(role) {
@@ -1184,6 +1204,7 @@
       uiState.selectedId = id;
       renderTicketList();
       renderDetail();
+      persistNav();
       scrollToDetailIfMobile();
     }
 
@@ -1424,7 +1445,7 @@
       ensureCctvLoaded(id, true);
     }
 
-    function switchDetailTab(t) { uiState.detailTab = t; renderDetail(); }
+    function switchDetailTab(t) { uiState.detailTab = t; renderDetail(); persistNav(); }
 
     function renderDamageStepper(c) {
       const refused = c.payoutStatus === "Declined" || c.resolutionStatus === "Refused";
@@ -3350,7 +3371,11 @@
       if (!adminToken) {
         document.getElementById("login-modal").classList.remove("hidden");
       } else {
+        restoreNav();
         await loadLiveAdminData();
+        // Re-open the page the user was on, unless their role can't see it.
+        const allowed = !(uiState.view === "settings" && !isOwnerRole()) && !(uiState.view === "payouts" && !isFinanceRole());
+        switchView(allowed ? uiState.view : "dashboard");
       }
     });
   </script>
