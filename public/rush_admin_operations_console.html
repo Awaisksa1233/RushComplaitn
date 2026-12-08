@@ -1206,6 +1206,42 @@
       } catch { return "—"; }
     }
 
+    const CCTV_STAGES = { queued: "Waiting in queue", downloading: "Fetching original", analyzing: "Analyzing video", converting: "Converting to H.264 MP4 (720p)", uploading: "Saving optimized copy" };
+    function cctvProgressHtml(it) {
+      const p = it.processing || { stage: "queued", pct: 0 };
+      const pct = p.stage === "converting" || p.stage === "uploading" ? p.pct : 0;
+      const steps = ["queued", "downloading", "analyzing", "converting", "uploading"];
+      const dots = steps.map(s => `<span class="${steps.indexOf(s) <= steps.indexOf(p.stage) ? "text-[#C91E2F]" : "text-neutral-300"}">●</span>`).join(" ");
+      return `<div class="rounded-lg bg-amber-50 border border-amber-200 p-2 space-y-1" role="status" aria-live="polite">
+        <div class="flex justify-between gap-2 font-semibold text-amber-900"><span>Optimizing for playback · ${esc(CCTV_STAGES[p.stage] || p.stage)}</span><span>${p.stage === "converting" ? pct + "%" : ""}</span></div>
+        <div class="h-1.5 rounded-full bg-amber-100 overflow-hidden"><div class="h-full bg-[#C91E2F] transition-all" style="width:${p.stage === "queued" ? 3 : Math.max(pct, 5)}%"></div></div>
+        <div class="flex justify-between text-[10px] text-amber-800"><span>${dots}</span><span>The original stays playable/downloadable meanwhile.</span></div>
+      </div>`;
+    }
+    const cctvPollTimers = {};
+    function scheduleCctvPoll(id) {
+      const st = cctvState[id];
+      const active = (st?.items || []).some(i => i.processingStatus === "PENDING" || i.processingStatus === "PROCESSING");
+      if (!active) { clearTimeout(cctvPollTimers[id]); delete cctvPollTimers[id]; return; }
+      if (cctvPollTimers[id]) return;
+      cctvPollTimers[id] = setTimeout(async () => {
+        delete cctvPollTimers[id];
+        if (!adminToken || !document.querySelector(`#cctv-panel[data-claim="${CSS.escape(id)}"]`)) return;
+        try {
+          const res = await fetch(`/api/admin/claims/${encodeURIComponent(id)}/cctv`, { headers: { "Authorization": `Bearer ${adminToken}` } });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok) {
+            const prev = cctvState[id].items || [];
+            const changed = (body.items || []).some(n => { const o = prev.find(x => x.id === n.id); return !o || o.processingStatus !== n.processingStatus; });
+            cctvState[id] = { ...cctvState[id], items: body.items || [], fetchedAt: Date.now() };
+            if (changed) paintCctv(id); // status flipped (done/failed): full repaint
+            else (body.items || []).forEach(n => { const el = document.getElementById("cctv-prog-" + n.id); if (el) el.innerHTML = cctvProgressHtml(n); }); // in place: keeps an open <video> playing
+          }
+        } catch {}
+        scheduleCctvPoll(id);
+      }, 3000);
+    }
+
     function renderCctvPanelInner(id) {
       const st = cctvState[id];
       const head = `<div class="flex items-center justify-between gap-2">
@@ -1224,7 +1260,7 @@
               <div class="min-w-0">
                 <div class="font-bold text-black" dir="auto">${esc(it.camera || "Camera not specified")}</div>
                 <div class="text-neutral-600">Recorded: <strong>${esc(fmtRiyadh(it.recordedAt))}</strong> · ${esc(fmtBytes(it.sizeBytes))} · ${esc((it.mimeType.split("/")[1] || "").replace("x-", "").toUpperCase())}</div>
-                ${it.processingStatus === "PENDING" || it.processingStatus === "PROCESSING" ? `<div class="text-amber-700 font-semibold">Optimizing for playback… the original is available meanwhile; refresh in a few minutes.</div>` : it.processingStatus === "FAILED" ? `<div class="text-neutral-500">Could not be converted — download to view.</div>` : ""}
+                ${it.processingStatus === "PENDING" || it.processingStatus === "PROCESSING" ? `<div id="cctv-prog-${esc(it.id)}">${cctvProgressHtml(it)}</div>` : it.processingStatus === "FAILED" ? `<div class="text-neutral-500">Could not be converted — download to view.</div>` : ""}
                 <div class="text-neutral-500">Uploaded by <span dir="auto">${esc(it.uploadedByName)}</span> · ${esc(fmtRiyadh(it.createdAt))}</div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
@@ -1274,6 +1310,7 @@
       if (!el || el.dataset.claim !== id) return;
       el.innerHTML = renderCctvPanelInner(id);
       if (window.lucide) lucide.createIcons();
+      scheduleCctvPoll(id);
     }
 
     async function ensureCctvLoaded(id, force) {

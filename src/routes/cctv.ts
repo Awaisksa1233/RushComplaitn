@@ -16,7 +16,7 @@ import { FILE_URL_SECRET } from "../config/env";
 import { uploadLimiter } from "../middleware/security";
 import { asyncHandler } from "../utils/asyncHandler";
 import { safeEqual } from "../utils/crypto";
-import { enqueueCctvTranscode, transcodeEnabled } from "../services/cctvTranscode";
+import { enqueueCctvTranscode, transcodeEnabled, getTranscodeProgress } from "../services/cctvTranscode";
 import type { StaffPayload, StaffRequest } from "./admin";
 
 /** Footage size cap per file (default 500 MB, hard ceiling 2 GB). */
@@ -102,6 +102,7 @@ function serialize(row: any) {
     note: row.note,
     uploadedByName: row.uploadedByName,
     processingStatus: row.processingStatus,
+    processing: getTranscodeProgress(row.id) || null,
     createdAt: row.createdAt,
     streamUrl: signCctvStreamUrl(row.id),
     downloadUrl: `${signCctvStreamUrl(row.id)}&download=1`,
