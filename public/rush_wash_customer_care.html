@@ -2326,6 +2326,16 @@
       switchMode("track");
       renderTrackSkeleton();
       try {
+        // Short codes (e.g. C-1043.abc.sig) are exchanged for a JWT; legacy long JWT links (eyJ...) still work.
+        if (!directToken.startsWith("eyJ")) {
+          const ex = await fetch(`${API_BASE}/api/complaints/direct-exchange`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: directToken })
+          });
+          if (!ex.ok) throw new Error("Direct link expired or invalid");
+          directToken = (await ex.json()).token;
+        }
         const res = await fetch(`${API_BASE}/api/complaints/direct`, {
           headers: { "Authorization": `Bearer ${directToken}` }
         });

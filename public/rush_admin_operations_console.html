@@ -1224,6 +1224,7 @@
               <div class="min-w-0">
                 <div class="font-bold text-black" dir="auto">${esc(it.camera || "Camera not specified")}</div>
                 <div class="text-neutral-600">Recorded: <strong>${esc(fmtRiyadh(it.recordedAt))}</strong> · ${esc(fmtBytes(it.sizeBytes))} · ${esc((it.mimeType.split("/")[1] || "").replace("x-", "").toUpperCase())}</div>
+                ${it.processingStatus === "PENDING" || it.processingStatus === "PROCESSING" ? `<div class="text-amber-700 font-semibold">Optimizing for playback… the original is available meanwhile; refresh in a few minutes.</div>` : it.processingStatus === "FAILED" ? `<div class="text-neutral-500">Could not be converted — download to view.</div>` : ""}
                 <div class="text-neutral-500">Uploaded by <span dir="auto">${esc(it.uploadedByName)}</span> · ${esc(fmtRiyadh(it.createdAt))}</div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
@@ -1233,7 +1234,7 @@
               </div>
             </div>
             ${it.note ? `<div class="text-neutral-800" dir="auto">${esc(it.note)}</div>` : ""}
-            ${playing ? `<video controls preload="metadata" playsinline class="w-full max-h-80 rounded-lg bg-black" src="${safeUrl(it.streamUrl)}"></video>` : ""}
+            ${playing ? `<video controls preload="metadata" playsinline class="w-full max-h-80 rounded-lg bg-black" src="${safeUrl(it.streamUrl)}" onerror="this.outerHTML='<div class=&quot;rounded-lg bg-amber-50 border border-amber-200 text-amber-900 p-3 font-semibold&quot;>This browser cannot play this footage (the camera codec, e.g. H.265/HEVC, or container is unsupported). Use Download and open it in VLC or another player, or try Chrome/Edge/Safari.</div>'"></video>` : ""}
           </div>`;
       }).join("") : `<div class="text-neutral-600">No CCTV footage attached yet.</div>`;
 

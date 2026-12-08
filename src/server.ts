@@ -24,6 +24,7 @@ import { startSlaSweeper } from "./services/slaSweeper";
 import { closeMongoClient } from "./services/mongo";
 import { VALID_STORAGE_KEY, verifyFileUrlSig } from "./utils/crypto";
 import { CustomerPayload } from "./middleware/auth";
+import { resumeCctvTranscodes } from "./services/cctvTranscode";
 
 const prisma = new PrismaClient();
 
@@ -242,6 +243,7 @@ if (process.env.NODE_ENV !== "test") {
   server.requestTimeout = Number(process.env.REQUEST_TIMEOUT_MS || 30 * 60 * 1000);
   startRetentionScheduler(prisma);
   startSlaSweeper(prisma);
+  resumeCctvTranscodes(prisma).catch((e) => console.error("[CCTV] resume failed:", e?.message || e));
 
   const shutdown = (signal: string) => {
     console.log(`[RUSH Customer Care Portal API] Received ${signal}, shutting down cleanly...`);

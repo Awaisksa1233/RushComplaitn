@@ -65,6 +65,7 @@ Key variables required:
 #### CCTV footage (staff only)
 In the admin console, open a ticket → **Overview & Evidence** → **CCTV Footage**. Ops Managers, CSMs, Admins and the Business Owner can attach footage (MP4, MOV, AVI or MKV, up to `CCTV_MAX_UPLOAD_MB`) with the camera/bay, the time it was recorded and a note. Finance can view the footage but not upload it. Only Admins and the Business Owner can delete footage.
 - The file is streamed straight to R2 under `cctv/` and is never held in memory or written to local disk. The server checks the file's real format from its contents, not from its name or declared type.
+- After upload, footage is converted in the background to a compressed H.264/AAC fast-start MP4 (max `CCTV_TRANSCODE_MAX_HEIGHT` px tall, default 720; quality `CCTV_TRANSCODE_CRF`, default 26) so it plays in every browser. The original stays available until the converted copy replaces it. Needs `ffmpeg` (included in the Docker image); disable with `CCTV_TRANSCODE=off`. Existing footage is re-checked once on the first boot after the migration.
 - Customers can never see CCTV footage. It cannot be reached through `/api/files/`. Staff play it through 30-minute signed links on `/api/cctv/:id`, which support seeking.
 - Every upload and deletion is audit-logged. Footage is purged along with the ticket's other media by the retention job and by PDPL anonymisation.
 - If a reverse proxy sits in front of the app, raise its request body limit (e.g. nginx `client_max_body_size 520m;`) and its read timeout.
