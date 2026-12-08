@@ -16,6 +16,7 @@ import { FILE_URL_SECRET } from "../config/env";
 import { uploadLimiter } from "../middleware/security";
 import { asyncHandler } from "../utils/asyncHandler";
 import { safeEqual } from "../utils/crypto";
+import { enqueueCctvTranscode, transcodeEnabled } from "../services/cctvTranscode";
 import type { StaffPayload, StaffRequest } from "./admin";
 
 /** Footage size cap per file (default 500 MB, hard ceiling 2 GB). */
@@ -100,6 +101,7 @@ function serialize(row: any) {
     recordedAt: row.recordedAt,
     note: row.note,
     uploadedByName: row.uploadedByName,
+    processingStatus: row.processingStatus,
     createdAt: row.createdAt,
     streamUrl: signCctvStreamUrl(row.id),
     downloadUrl: `${signCctvStreamUrl(row.id)}&download=1`,
@@ -305,8 +307,10 @@ export function registerCctvAdminRoutes(router: Router, prisma: PrismaClient, h:
           note: meta.data.note,
           uploadedById: staff.staffId,
           uploadedByName: staff.name,
+          processingStatus: transcodeEnabled() ? "PENDING" : "READY",
         },
       });
+      enqueueCctvTranscode(prisma, row.id);
       const mb = (up.bytes / 1048576).toFixed(1);
       h.auditLog(prisma, staff, "CCTV_UPLOAD", `evidence=${row.id} size=${mb}MB camera=${meta.data.camera || "-"}`, claim.id);
       await prisma.message

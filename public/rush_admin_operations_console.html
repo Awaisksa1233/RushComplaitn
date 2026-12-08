@@ -1224,6 +1224,7 @@
               <div class="min-w-0">
                 <div class="font-bold text-black" dir="auto">${esc(it.camera || "Camera not specified")}</div>
                 <div class="text-neutral-600">Recorded: <strong>${esc(fmtRiyadh(it.recordedAt))}</strong> · ${esc(fmtBytes(it.sizeBytes))} · ${esc((it.mimeType.split("/")[1] || "").replace("x-", "").toUpperCase())}</div>
+                ${it.processingStatus === "PENDING" || it.processingStatus === "PROCESSING" ? `<div class="text-amber-700 font-semibold">Optimizing for playback… the original is available meanwhile; refresh in a few minutes.</div>` : it.processingStatus === "FAILED" ? `<div class="text-neutral-500">Could not be converted — download to view.</div>` : ""}
                 <div class="text-neutral-500">Uploaded by <span dir="auto">${esc(it.uploadedByName)}</span> · ${esc(fmtRiyadh(it.createdAt))}</div>
               </div>
               <div class="flex items-center gap-2 shrink-0">

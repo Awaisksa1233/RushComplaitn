@@ -262,6 +262,8 @@ model CctvEvidence {
   uploadedById   String?
   uploadedBy     StaffUser? @relation(fields: [uploadedById], references: [id])
   uploadedByName String
+  processingStatus String   @default("READY") // PENDING | PROCESSING | READY | FAILED (H.264 conversion)
+  processingError  String?
   createdAt      DateTime   @default(now())
 
   @@index([complaintId, createdAt])
