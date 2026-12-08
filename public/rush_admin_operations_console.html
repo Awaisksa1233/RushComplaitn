@@ -1240,10 +1240,16 @@
       const maxTxt = st.maxBytes ? fmtBytes(st.maxBytes) : "500 MB";
       const up = st.upload;
       const form = canUploadCctv() ? (up ? `
-          <div class="bg-white border border-neutral-200 rounded-lg p-2.5 space-y-1.5" aria-live="polite">
-            <div class="flex justify-between gap-2"><span class="font-bold truncate" dir="auto">Uploading ${esc(up.name)}</span><span class="font-mono">${up.pct}%</span></div>
-            <div class="h-2 bg-neutral-200 rounded-full overflow-hidden"><div class="h-full bg-[#C91E2F]" style="width:${up.pct}%"></div></div>
-            <button type="button" onclick="cancelCctvUpload('${esc(id)}')" class="text-red-700 font-bold hover:underline">Cancel</button>
+          <div class="bg-white border border-neutral-200 rounded-lg p-2.5 space-y-1.5">
+            <div class="flex justify-between gap-2"><span class="font-bold truncate" dir="auto">${up.finishing ? "Saving" : "Uploading"} ${esc(up.name)}</span><span class="font-mono">${up.finishing ? "" : up.pct + "%"}</span></div>
+            <div class="h-2 bg-neutral-200 rounded-full overflow-hidden" role="progressbar" aria-label="CCTV upload progress" aria-valuemin="0" aria-valuemax="100" ${up.finishing ? "" : `aria-valuenow="${up.pct}"`}>
+              <div class="h-full bg-[#C91E2F] ${up.finishing ? "animate-pulse motion-reduce:animate-none" : ""}" style="width:${up.finishing ? 100 : up.pct}%"></div>
+            </div>
+            <div class="flex justify-between gap-2 text-neutral-600" aria-live="polite">
+              <span>${up.finishing ? "File received — saving to secure storage, this takes a few seconds…" : `${esc(fmtBytes(up.loaded))} of ${esc(fmtBytes(up.total))}${up.eta ? ` · about ${esc(up.eta)} left` : ""}`}</span>
+              ${up.finishing ? "" : `<button type="button" onclick="cancelCctvUpload('${esc(id)}')" class="text-red-700 font-bold hover:underline shrink-0">Cancel</button>`}
+            </div>
+            <div class="text-neutral-500">Keep this page open until the upload finishes.</div>
           </div>` : `
           <form onsubmit="event.preventDefault(); uploadCctv('${esc(id)}', this)" class="bg-white border border-dashed border-neutral-300 rounded-lg p-2.5 space-y-2">
             <div class="font-bold text-black">Attach CCTV footage</div>
@@ -1311,16 +1317,34 @@
       fd.append("file", file, file.name);
 
       const xhr = new XMLHttpRequest();
-      cctvState[id] = { ...st, upload: { pct: 0, name: file.name, xhr } };
+      cctvState[id] = { ...st, upload: { pct: 0, loaded: 0, total: file.size, eta: "", finishing: false, startedAt: Date.now(), name: file.name, xhr } };
       paintCctv(id);
+      const warnLeave = (e) => { e.preventDefault(); e.returnValue = ""; };
+      window.addEventListener("beforeunload", warnLeave);
       xhr.open("POST", `/api/admin/claims/${encodeURIComponent(id)}/cctv`);
       xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      // The server streams to R2 as bytes arrive, so this progress tracks the real end-to-end upload.
       xhr.upload.onprogress = (e) => {
-        if (!e.lengthComputable || !cctvState[id]?.upload) return;
-        cctvState[id].upload.pct = Math.min(99, Math.floor((e.loaded / e.total) * 100));
+        const u = cctvState[id]?.upload;
+        if (!e.lengthComputable || !u || u.finishing) return;
+        u.loaded = e.loaded;
+        u.total = e.total;
+        u.pct = Math.min(99, Math.floor((e.loaded / e.total) * 100));
+        const secs = (Date.now() - u.startedAt) / 1000;
+        const rate = secs > 2 ? e.loaded / secs : 0;
+        const left = rate ? (e.total - e.loaded) / rate : 0;
+        u.eta = !rate || left < 1 ? "" : left < 60 ? `${Math.ceil(left)} sec` : `${Math.ceil(left / 60)} min`;
+        paintCctv(id);
+      };
+      // All bytes have left the browser; the server is completing the last R2 part.
+      xhr.upload.onload = () => {
+        const u = cctvState[id]?.upload;
+        if (!u) return;
+        u.finishing = true;
         paintCctv(id);
       };
       const done = (msg) => {
+        window.removeEventListener("beforeunload", warnLeave);
         cctvState[id] = { ...cctvState[id], upload: null };
         if (msg) showToast(msg);
         ensureCctvLoaded(id, true);
