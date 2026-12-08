@@ -32,7 +32,7 @@ Build a production-ready Node.js + TypeScript + Express + Prisma (PostgreSQL) ba
    - **Future-ready Auto-Routing fields** (stored in DB for upcoming Admin/RBAC panel):
      - `Unsatisfied` & `Billing / Refund` -> `assignedRole: "ADMIN"`
      - `Damage` -> `assignedRole: "OPS_MANAGER"` (later handed off to `"CSM"`).
-   - No camera or NVR integration.
+   - No live camera or NVR integration. Staff attach exported CCTV clips manually from the admin console (stored in R2, staff-only; see README "CCTV footage").
 
 4. **Customer Complaint Tracking (`POST /api/complaints/track`)**
    - Lookup by `(ticketId OR licensePlate) + phone`.

@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import multer from "multer";
 import jwt from "jsonwebtoken";
 import { PrismaClient } from "@prisma/client";
-import { uploadFile, ALLOWED_UPLOAD_TYPES, sniffMatches } from "../services/storage";
+import { uploadFile, ALLOWED_UPLOAD_TYPES, sniffMatches, StorageUnavailableError } from "../services/storage";
 import { CUSTOMER_JWT_SECRET } from "../config/env";
 import { uploadLimiter } from "../middleware/security";
 import { asyncHandler } from "../utils/asyncHandler";
@@ -58,7 +58,8 @@ export function createUploadRouter(prisma?: PrismaClient) {
       const prefix = CATEGORIES.has(cat) ? cat : "media";
       const rawUrl = await uploadFile(req.file.buffer, req.file.mimetype, prefix);
       return res.status(201).json({ url: signFileUrl(rawUrl, 7200), key: rawUrl });
-    } catch {
+    } catch (err) {
+      if (err instanceof StorageUnavailableError) return res.status(503).json({ error: err.message });
       return res.status(500).json({ error: "Failed to upload file" });
     }
   }));

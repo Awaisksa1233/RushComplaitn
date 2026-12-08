@@ -14,6 +14,7 @@ import { createCustomerRouter } from "./routes/customer";
 import { createComplaintsRouter } from "./routes/complaints";
 import { createUploadRouter } from "./routes/upload";
 import { createAdminRouter, verifyActiveStaffJwt } from "./routes/admin";
+import { createCctvStreamRouter } from "./routes/cctv";
 import helmet from "helmet";
 import { getFileFromR2, resolveLocalPath } from "./services/storage";
 import { CORS_ORIGINS, CUSTOMER_JWT_SECRET } from "./config/env";
@@ -207,6 +208,7 @@ export function createApp(db: PrismaClient = prisma) {
   app.use("/api/complaints", createComplaintsRouter(db));
   app.use("/api/upload", createUploadRouter(db));
   app.use("/api/admin", createAdminRouter(db));
+  app.use("/api/cctv", createCctvStreamRouter(db));
 
   // API 404 JSON catch-all
   app.use("/api", (_req, res) => {
@@ -236,6 +238,8 @@ if (process.env.NODE_ENV !== "test") {
   const server = app.listen(PORT, () => {
     console.log(`[RUSH Customer Care Portal API] Listening on port ${PORT}`);
   });
+  // Large CCTV uploads can take longer than Node's 5-minute default; headersTimeout still guards slowloris.
+  server.requestTimeout = Number(process.env.REQUEST_TIMEOUT_MS || 30 * 60 * 1000);
   startRetentionScheduler(prisma);
   startSlaSweeper(prisma);
 

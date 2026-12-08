@@ -1,6 +1,6 @@
 import { PrismaClient, PayoutStatus, TicketStatus } from "@prisma/client";
 import { RETENTION } from "../config/env";
-import { deleteFiles } from "./storage";
+import { deleteFiles, purgeCctvForComplaints } from "./storage";
 
 const DAY = 24 * 3600 * 1000;
 
@@ -49,6 +49,7 @@ export async function runRetention(prisma: PrismaClient, now = new Date()): Prom
   if (old.length) {
     await deleteFiles(old.flatMap((o) => [...(o.mediaUrls || []), o.invoiceUrl, o.quotationUrl, o.bankSmsUrl, o.waiverSignature]));
     const ids = old.map((o) => o.id);
+    await purgeCctvForComplaints(prisma, ids);
     const r = await prisma.complaint.updateMany({
       where: { id: { in: ids } },
       data: {

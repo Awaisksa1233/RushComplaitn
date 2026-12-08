@@ -6,12 +6,13 @@ import { z } from "zod";
 import { STAFF_JWT_SECRET } from "../config/env";
 import { buildDirectTicketUrl } from "../middleware/auth";
 import { staffLoginLimiter, ibanRevealLimiter } from "../middleware/security";
-import { deleteFiles, uploadFile, sniffMatches } from "../services/storage";
+import { deleteFiles, uploadFile, sniffMatches, purgeCctvForComplaints } from "../services/storage";
 import { findPaidOrderCeilingInMongo } from "../services/mongo";
 import { sendStaffWhatsAppViaChatwoot } from "../services/chatwoot";
 import { asyncHandler } from "../utils/asyncHandler";
 import { encryptField, decryptField, maskIban, randomCode, signFileUrl } from "../utils/crypto";
 import { anonymiseCustomer, exportCustomerData } from "../services/retention";
+import { registerCctvAdminRoutes } from "./cctv";
 import {
   PrismaClient,
   StaffRole,
@@ -50,7 +51,7 @@ function csvCell(v: unknown): string {
   if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; // neutralise spreadsheet formula injection
   return `"${t.replace(/"/g, '""')}"`;
 }
-function auditLog(prisma: PrismaClient, staff: StaffPayload | undefined, action: string, detail: string, complaintId?: string) {
+export function auditLog(prisma: PrismaClient, staff: StaffPayload | undefined, action: string, detail: string, complaintId?: string) {
   console.warn(`[AUDIT] ${new Date().toISOString()} staff=${staff?.staffId || "anon"} role=${staff?.role || "NONE"} action=${action} ${detail}`);
   prisma.auditLog
     .create({
@@ -241,6 +242,9 @@ export function createAdminRouter(prisma: PrismaClient): Router {
 
   const isClosed = (c: { status: TicketStatus; payoutStatus: PayoutStatus }) =>
     c.status === TicketStatus.RESOLVED || c.payoutStatus === PayoutStatus.PAID || c.payoutStatus === PayoutStatus.PAID_RRN;
+
+  // Staff-only CCTV footage (stored in R2, never visible to customers)
+  registerCctvAdminRoutes(router, prisma, { requireStaff: requireStaff as any, requireRoles: requireRoles as any, loadClaim, auditLog });
 
   // ==========================================
   // 1. Staff Authentication
@@ -653,6 +657,7 @@ export function createAdminRouter(prisma: PrismaClient): Router {
       opsSignatureUrl: signFileUrl(rest.opsSignatureUrl),
       financeSignatureUrl: signFileUrl(rest.financeSignatureUrl),
       mediaUrls: (rest.mediaUrls || []).map((u) => signFileUrl(u) || u),
+      cctvCount: await prisma.cctvEvidence.count({ where: { complaintId: complaint.id } }),
       iban: iban ? maskIban(iban) : null,
       accountHolder: holderPlain ? "•••• " + holderPlain.slice(-3) : null,
     });
@@ -1515,6 +1520,7 @@ export function createAdminRouter(prisma: PrismaClient): Router {
     if (complaints.length) {
       await deleteFiles(complaints.flatMap((c) => [...(c.mediaUrls || []), c.invoiceUrl, c.quotationUrl, c.bankSmsUrl, c.waiverSignature]));
       const complaintIds = complaints.map((c) => c.id);
+      await purgeCctvForComplaints(prisma, complaintIds);
       await prisma.message.updateMany({
         where: { complaintId: { in: complaintIds } },
         data: { sender: "Anonymised", body: "[removed on customer request]" },

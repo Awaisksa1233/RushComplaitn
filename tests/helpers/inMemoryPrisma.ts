@@ -56,6 +56,7 @@ export class InMemoryPrismaClient {
   public complaints: any[] = [];
   public messages: any[] = [];
   public auditLogs: any[] = [];
+  public cctvEvidences: any[] = [];
 
   private matchCondition(row: any, where: any, table?: string): boolean {
     if (!where) return true;
@@ -478,6 +479,34 @@ export class InMemoryPrismaClient {
       return clone(row);
     },
     findMany: async ({ where }: any = {}) => clone(this.auditLogs.filter((a) => this.matchCondition(a, where))),
+  };
+
+  cctvEvidence = {
+    count: async ({ where }: any = {}) => this.cctvEvidences.filter((r) => this.matchCondition(r, where)).length,
+    findUnique: async ({ where }: any) => clone(this.cctvEvidences.find((r) => r.id === where.id) || null),
+    findFirst: async ({ where }: any) => clone(this.cctvEvidences.find((r) => this.matchCondition(r, where)) || null),
+    findMany: async ({ where, orderBy, select }: any = {}) => {
+      let rows = this.cctvEvidences.filter((r) => this.matchCondition(r, where));
+      rows = this.sortRows(rows, orderBy);
+      return rows.map((r) => this.project(r, select));
+    },
+    create: async ({ data }: any) => {
+      if (this.cctvEvidences.some((r) => r.storageKey === data.storageKey)) throw uniqueErr(["storageKey"]);
+      const row = { id: newCuid(), originalName: null, camera: null, recordedAt: null, note: null, uploadedById: null, createdAt: new Date(), ...data };
+      this.cctvEvidences.push(row);
+      return clone(row);
+    },
+    delete: async ({ where }: any) => {
+      const idx = this.cctvEvidences.findIndex((r) => r.id === where.id);
+      if (idx < 0) throw new Error("Not found");
+      const [row] = this.cctvEvidences.splice(idx, 1);
+      return clone(row);
+    },
+    deleteMany: async ({ where }: any = {}) => {
+      const before = this.cctvEvidences.length;
+      this.cctvEvidences = this.cctvEvidences.filter((r) => !this.matchCondition(r, where));
+      return { count: before - this.cctvEvidences.length };
+    },
   };
 }
 

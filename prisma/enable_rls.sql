@@ -15,6 +15,7 @@ DECLARE
     'OtpSession',
     'Complaint',
     'Message',
+    'CctvEvidence',
     '_prisma_migrations'
   ];
 BEGIN

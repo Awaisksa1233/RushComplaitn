@@ -59,11 +59,27 @@ Key variables required:
 - `JWT_SECRET`: **required** (≥32 chars). Customer and staff tokens use independently derived keys. The server will not start without it.
 - `FIELD_ENCRYPTION_KEY`: **required in production**. 32-byte key encrypting IBAN / account-holder at rest.
 - `WHATSAPP_WEBHOOK_SECRET`: HMAC secret for the inbound WhatsApp webhook (webhook is disabled without it).
-- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`: Cloudflare R2 credentials.
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`: Cloudflare R2 credentials. **Required**: all media is stored in R2 only, and uploads return `503` without it.
+- `CCTV_MAX_UPLOAD_MB` (default `500`), `REQUEST_TIMEOUT_MS` (default 30 min): limits for staff CCTV uploads.
+
+#### CCTV footage (staff only)
+In the admin console, open a ticket → **Overview & Evidence** → **CCTV Footage**. Ops Managers, CSMs, Admins and the Business Owner can attach footage (MP4, MOV, AVI or MKV, up to `CCTV_MAX_UPLOAD_MB`) with the camera/bay, the time it was recorded and a note. Finance can view the footage but not upload it. Only Admins and the Business Owner can delete footage.
+- The file is streamed straight to R2 under `cctv/` and is never held in memory or written to local disk. The server checks the file's real format from its contents, not from its name or declared type.
+- Customers can never see CCTV footage. It cannot be reached through `/api/files/`. Staff play it through 30-minute signed links on `/api/cctv/:id`, which support seeking.
+- Every upload and deletion is audit-logged. Footage is purged along with the ticket's other media by the retention job and by PDPL anonymisation.
+- If a reverse proxy sits in front of the app, raise its request body limit (e.g. nginx `client_max_body_size 520m;`) and its read timeout.
+
+#### Moving existing local media into R2
+Earlier builds could fall back to `./uploads` on local disk. To copy any of those files into R2 (the keys stay the same, so existing links keep working):
+```bash
+npx tsx scripts/migrate_local_uploads_to_r2.ts           # dry run
+npx tsx scripts/migrate_local_uploads_to_r2.ts --apply   # add --delete-local to remove local copies after a verified upload
+```
 
 ### 3. Database Migration & Prisma Generation
 ```bash
 npx prisma generate
+npm run prisma:migrate:deploy   # applies migrations, incl. the CctvEvidence table
 ```
 
 ### 4. Build TypeScript

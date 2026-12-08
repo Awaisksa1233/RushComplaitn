@@ -1186,6 +1186,182 @@
       renderDetail();
       scrollToDetailIfMobile();
     }
+
+    // ---- CCTV footage (staff-only, stored in Cloudflare R2) ----
+    const cctvState = {}; // claimId -> { items, maxBytes, loading, error, fetchedAt, upload: { pct, name } | null, playing: id|null }
+    const CCTV_LINK_TTL_MS = 20 * 60 * 1000; // signed playback links last 30 min; refresh before that
+
+    function canUploadCctv() { return ["Business Owner", "Admin", "Ops Manager", "CSM"].includes(uiState.role); }
+    function canDeleteCctv() { return ["Business Owner", "Admin"].includes(uiState.role); }
+    function fmtBytes(n) {
+      if (!Number.isFinite(n)) return "—";
+      if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+      return Math.max(1, Math.round(n / 1024)) + " KB";
+    }
+    function fmtRiyadh(d) {
+      if (!d) return "—";
+      try {
+        return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Riyadh", year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(d)) + " AST";
+      } catch { return "—"; }
+    }
+
+    function renderCctvPanelInner(id) {
+      const st = cctvState[id];
+      const head = `<div class="flex items-center justify-between gap-2">
+          <div class="font-bold uppercase tracking-wider text-neutral-600 flex items-center gap-1.5"><i data-lucide="video" class="w-3.5 h-3.5"></i> CCTV Footage <span class="normal-case tracking-normal font-semibold text-neutral-500">· staff only</span></div>
+          ${st && !st.loading ? `<button type="button" onclick="refreshCctv('${esc(id)}')" class="text-[#C91E2F] font-bold hover:underline">Refresh</button>` : ""}
+        </div>`;
+      if (!st || (st.loading && !st.items)) return head + `<div class="h-10 bg-neutral-100 rounded-lg animate-pulse motion-reduce:animate-none"></div>`;
+      if (st.error && !st.items) return head + `<div class="text-red-700">${esc(st.error)}</div>`;
+
+      const items = st.items || [];
+      const list = items.length ? items.map(it => {
+        const playing = st.playing === it.id;
+        const browserPlayable = it.mimeType !== "video/x-msvideo"; // AVI can't play in browsers: download only
+        return `<div class="bg-white border border-neutral-200 rounded-lg p-2.5 space-y-1.5">
+            <div class="flex items-start justify-between gap-2 flex-wrap">
+              <div class="min-w-0">
+                <div class="font-bold text-black" dir="auto">${esc(it.camera || "Camera not specified")}</div>
+                <div class="text-neutral-600">Recorded: <strong>${esc(fmtRiyadh(it.recordedAt))}</strong> · ${esc(fmtBytes(it.sizeBytes))} · ${esc((it.mimeType.split("/")[1] || "").replace("x-", "").toUpperCase())}</div>
+                <div class="text-neutral-500">Uploaded by <span dir="auto">${esc(it.uploadedByName)}</span> · ${esc(fmtRiyadh(it.createdAt))}</div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${browserPlayable ? `<button type="button" onclick="toggleCctvPlay('${esc(id)}','${esc(it.id)}')" class="px-2.5 py-1 rounded-lg bg-black text-white font-bold hover:bg-[#C91E2F]">${playing ? "Hide" : "Play"}</button>` : ""}
+                <a href="${safeUrl(it.downloadUrl)}" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-white border border-neutral-300 hover:border-[#C91E2F] text-[#C91E2F] font-bold">Download</a>
+                ${canDeleteCctv() ? `<button type="button" onclick="deleteCctv('${esc(id)}','${esc(it.id)}')" class="px-2 py-1 rounded-lg text-red-700 font-bold hover:bg-red-50" aria-label="Delete footage">Delete</button>` : ""}
+              </div>
+            </div>
+            ${it.note ? `<div class="text-neutral-800" dir="auto">${esc(it.note)}</div>` : ""}
+            ${playing ? `<video controls preload="metadata" playsinline class="w-full max-h-80 rounded-lg bg-black" src="${safeUrl(it.streamUrl)}"></video>` : ""}
+          </div>`;
+      }).join("") : `<div class="text-neutral-600">No CCTV footage attached yet.</div>`;
+
+      const maxTxt = st.maxBytes ? fmtBytes(st.maxBytes) : "500 MB";
+      const up = st.upload;
+      const form = canUploadCctv() ? (up ? `
+          <div class="bg-white border border-neutral-200 rounded-lg p-2.5 space-y-1.5" aria-live="polite">
+            <div class="flex justify-between gap-2"><span class="font-bold truncate" dir="auto">Uploading ${esc(up.name)}</span><span class="font-mono">${up.pct}%</span></div>
+            <div class="h-2 bg-neutral-200 rounded-full overflow-hidden"><div class="h-full bg-[#C91E2F]" style="width:${up.pct}%"></div></div>
+            <button type="button" onclick="cancelCctvUpload('${esc(id)}')" class="text-red-700 font-bold hover:underline">Cancel</button>
+          </div>` : `
+          <form onsubmit="event.preventDefault(); uploadCctv('${esc(id)}', this)" class="bg-white border border-dashed border-neutral-300 rounded-lg p-2.5 space-y-2">
+            <div class="font-bold text-black">Attach CCTV footage</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="block"><span class="block text-neutral-600 mb-0.5">Camera / bay</span>
+                <input name="camera" maxlength="120" placeholder="e.g. Tunnel exit cam 2" class="w-full border border-neutral-300 rounded-lg px-2 py-1.5" /></label>
+              <label class="block"><span class="block text-neutral-600 mb-0.5">Recorded at (AST)</span>
+                <input name="recordedAt" type="datetime-local" class="w-full border border-neutral-300 rounded-lg px-2 py-1.5" /></label>
+            </div>
+            <label class="block"><span class="block text-neutral-600 mb-0.5">Note (optional)</span>
+              <input name="note" maxlength="1000" placeholder="What the clip shows" class="w-full border border-neutral-300 rounded-lg px-2 py-1.5" dir="auto" /></label>
+            <label class="block"><span class="block text-neutral-600 mb-0.5">Video file (MP4, MOV, AVI, MKV · max ${esc(maxTxt)})</span>
+              <input name="file" type="file" required accept="video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,.mp4,.mov,.avi,.mkv" class="w-full text-xs" /></label>
+            <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#C91E2F] text-white font-bold hover:bg-black">Upload footage</button>
+          </form>`) : "";
+      return head + `<div class="space-y-2">${list}</div>` + form;
+    }
+
+    function paintCctv(id) {
+      const el = document.getElementById("cctv-panel");
+      if (!el || el.dataset.claim !== id) return;
+      el.innerHTML = renderCctvPanelInner(id);
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function ensureCctvLoaded(id, force) {
+      const st = cctvState[id];
+      if (!force && st && (st.loading || st.upload || (st.items && Date.now() - st.fetchedAt < CCTV_LINK_TTL_MS))) return;
+      if (!adminToken) return;
+      cctvState[id] = { ...(st || {}), loading: true, error: null };
+      paintCctv(id);
+      try {
+        const res = await fetch(`/api/admin/claims/${encodeURIComponent(id)}/cctv`, { headers: { "Authorization": `Bearer ${adminToken}` } });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(formatApiError(body, "Could not load CCTV footage"));
+        cctvState[id] = { ...cctvState[id], items: body.items || [], maxBytes: body.maxBytes, loading: false, fetchedAt: Date.now() };
+      } catch (e) {
+        cctvState[id] = { ...cctvState[id], loading: false, error: e.message || "Could not load CCTV footage" };
+      }
+      paintCctv(id);
+    }
+    function refreshCctv(id) { ensureCctvLoaded(id, true); }
+
+    function toggleCctvPlay(id, evId) {
+      const st = cctvState[id];
+      if (!st) return;
+      st.playing = st.playing === evId ? null : evId;
+      paintCctv(id);
+    }
+
+    function uploadCctv(id, form) {
+      const token = adminToken;
+      if (!token) { showToast("Please sign in again"); return; }
+      const file = form.file.files[0];
+      if (!file) { showToast("Choose a video file"); return; }
+      const st = cctvState[id] || {};
+      if (st.maxBytes && file.size > st.maxBytes) { showToast(`File is ${fmtBytes(file.size)}; the limit is ${fmtBytes(st.maxBytes)}`); return; }
+
+      // Text fields must precede the file so the server sees them before the video stream.
+      const fd = new FormData();
+      if (form.camera.value.trim()) fd.append("camera", form.camera.value.trim());
+      // The field is labelled AST: interpret it as Riyadh time (UTC+3, no DST) whatever the browser's timezone.
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(form.recordedAt.value)) fd.append("recordedAt", `${form.recordedAt.value}:00+03:00`);
+      if (form.note.value.trim()) fd.append("note", form.note.value.trim());
+      fd.append("file", file, file.name);
+
+      const xhr = new XMLHttpRequest();
+      cctvState[id] = { ...st, upload: { pct: 0, name: file.name, xhr } };
+      paintCctv(id);
+      xhr.open("POST", `/api/admin/claims/${encodeURIComponent(id)}/cctv`);
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable || !cctvState[id]?.upload) return;
+        cctvState[id].upload.pct = Math.min(99, Math.floor((e.loaded / e.total) * 100));
+        paintCctv(id);
+      };
+      const done = (msg) => {
+        cctvState[id] = { ...cctvState[id], upload: null };
+        if (msg) showToast(msg);
+        ensureCctvLoaded(id, true);
+      };
+      xhr.onload = () => {
+        let body = {};
+        try { body = JSON.parse(xhr.responseText || "{}"); } catch {}
+        if (xhr.status === 201) {
+          const c = claims.find(x => x.id === id);
+          if (c) c.cctvCount = (c.cctvCount || 0) + 1;
+          done(`CCTV footage attached to ${id}`);
+        } else {
+          done(formatApiError(body, `Upload failed (${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => done("Upload failed — check your connection and try again");
+      xhr.onabort = () => done("Upload cancelled");
+      xhr.send(fd);
+    }
+
+    function cancelCctvUpload(id) {
+      const up = cctvState[id]?.upload;
+      if (up?.xhr) up.xhr.abort();
+    }
+
+    async function deleteCctv(id, evId) {
+      if (!confirm("Delete this CCTV footage permanently? This removes it from R2 and cannot be undone.")) return;
+      try {
+        const res = await fetch(`/api/admin/claims/${encodeURIComponent(id)}/cctv/${encodeURIComponent(evId)}`, {
+          method: "DELETE",
+          headers: { "Authorization": `Bearer ${adminToken}` }
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(formatApiError(body, "Could not delete footage"));
+        showToast("Footage deleted");
+      } catch (e) {
+        showToast(e.message);
+      }
+      ensureCctvLoaded(id, true);
+    }
+
     function switchDetailTab(t) { uiState.detailTab = t; renderDetail(); }
 
     function renderDamageStepper(c) {
@@ -1311,6 +1487,7 @@
         <div class="p-5">${renderDetailBody(c, editable, needsOwner)}</div>
       `;
       lucide.createIcons();
+      if (uiState.detailTab === "overview") ensureCctvLoaded(c.id);
     }
 
     function renderCarZone(c, zoneName, shapeTag, attrs, editable, isClosed) {
@@ -1342,14 +1519,16 @@
                     <div class="flex flex-wrap gap-2 pt-1">
                       ${c.mediaUrls.map((u, idx) => {
                         const isPdf = /\.pdf(\?|$)/i.test(u);
-                        return isPdf
-                          ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-neutral-300 hover:border-[#C91E2F] text-[#C91E2F] font-bold">Attachment ${idx + 1} (PDF) ↗</a>`
+                        const isVideo = /\.(mp4|mov)(\?|$)/i.test(u);
+                        return isPdf || isVideo
+                          ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-neutral-300 hover:border-[#C91E2F] text-[#C91E2F] font-bold">Attachment ${idx + 1} (${isPdf ? "PDF" : "Video"}) ↗</a>`
                           : `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" class="block group"><img src="${esc(u)}" alt="Evidence ${idx + 1}" class="w-20 h-20 object-cover rounded-lg border border-neutral-300 group-hover:border-[#C91E2F]" /></a>`;
                       }).join("")}
                     </div>
                   ` : ""}
                   <div class="text-neutral-800 bg-white border border-neutral-200 rounded-lg p-2.5" dir="auto">${esc(c.evidence.note || "No inspection or resolution note recorded yet.")}</div>
                 </div>
+                <div id="cctv-panel" data-claim="${esc(c.id)}" class="bg-[#FAFAFA] border border-neutral-200 rounded-xl p-3.5 text-xs space-y-2">${renderCctvPanelInner(c.id)}</div>
                 <div class="bg-white border border-neutral-200 rounded-xl p-3.5 text-xs">
                   <div class="font-bold uppercase tracking-wider text-neutral-600 mb-1">Customer Description</div>
                   <p class="text-neutral-800 leading-relaxed" dir="auto">${esc(c.summary)}</p>
