@@ -1233,7 +1233,7 @@
               </div>
             </div>
             ${it.note ? `<div class="text-neutral-800" dir="auto">${esc(it.note)}</div>` : ""}
-            ${playing ? `<video controls preload="metadata" playsinline class="w-full max-h-80 rounded-lg bg-black" src="${safeUrl(it.streamUrl)}"></video>` : ""}
+            ${playing ? `<video controls preload="metadata" playsinline class="w-full max-h-80 rounded-lg bg-black" src="${safeUrl(it.streamUrl)}" onerror="this.outerHTML='<div class=&quot;rounded-lg bg-amber-50 border border-amber-200 text-amber-900 p-3 font-semibold&quot;>This browser cannot play this footage (the camera codec, e.g. H.265/HEVC, or container is unsupported). Use Download and open it in VLC or another player, or try Chrome/Edge/Safari.</div>'"></video>` : ""}
           </div>`;
       }).join("") : `<div class="text-neutral-600">No CCTV footage attached yet.</div>`;
 
