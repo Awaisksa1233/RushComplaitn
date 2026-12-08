@@ -224,6 +224,9 @@ describe("Enterprise Production Go-Live Audit & Regression Suite (Phase 16 Verif
       expect(trackAnon.body.trackToken).toBeUndefined();
       expect(trackAnon.body.tickets[0].messages).toBeUndefined();
       expect(trackAnon.body.tickets[0].quotationUrl).toBeUndefined();
+      // Limited view must not leak the customer's phone or full name
+      expect(trackAnon.body.tickets[0].customer.phone).toBeUndefined();
+      expect(trackAnon.body.tickets[0].customer.name).toMatch(/^.••••$/);
 
       // Authenticated owner WITH OTP token gets full access & trackToken, and can submit IBAN
       const trackAuthed = await request(app)

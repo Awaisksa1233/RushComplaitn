@@ -1022,7 +1022,7 @@
       list.innerHTML = records.map(r => {
         const dupId = findDupId(r);
         const sel = !dupId && r.id === appState.selectedRecordId;
-        const dateStr = formatShortDate(r.dateRaw);
+        const dateStr = r.dateRaw ? `${formatDateTime(r.dateRaw)} ${isAr ? "(توقيت السعودية)" : "(AST)"}` : ""; // wash time in Riyadh time, so customers can pick the right visit
         const dupBtn = dupId ? `
           <div class="mt-2 pt-2 border-t border-neutral-200/80 flex items-center justify-between gap-2">
             <span class="text-[11px] font-semibold text-amber-900">${isAr ? `تم الإبلاغ عن هذه الزيارة مسبقاً (${esc(dupId)})` : `Already reported under ${esc(dupId)}`}</span>

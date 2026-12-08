@@ -26,6 +26,12 @@ export function isValidSaIban(iban: string): boolean {
   return rem === 1;
 }
 
+/** "Awais" -> "A••••"; keeps only the first character. */
+function maskName(name?: string | null): string {
+  const n = String(name || "").trim();
+  return n ? Array.from(n)[0] + "••••" : "";
+}
+
 /** Customer-safe projection of a ticket. Never exposes INTERNAL messages, audit logs or full bank details. */
 function ticketDto(t: any, full: boolean) {
   const base = {
@@ -35,8 +41,11 @@ function ticketDto(t: any, full: boolean) {
     resolutionStatus: t.resolutionStatus,
     site: t.site,
     createdAt: t.createdAt,
+    // Unverified (limited) lookups never reveal the customer's name or phone; the caller already knows the phone they typed.
     customer: t.customer
-      ? { name: t.customer.name, licensePlate: t.customer.licensePlate, vehicleModel: t.customer.vehicleModel, phone: t.customer.phone }
+      ? full
+        ? { name: t.customer.name, licensePlate: t.customer.licensePlate, vehicleModel: t.customer.vehicleModel, phone: t.customer.phone }
+        : { name: maskName(t.customer.name), licensePlate: t.customer.licensePlate, vehicleModel: t.customer.vehicleModel }
       : undefined,
   };
   if (!full) return base;
