@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { Router, Request, Response } from "express";
 import { z } from "zod";
 import { PrismaClient, ComplaintType, StaffRole, MessageChannel, TicketStatus, PayoutStatus, Prisma } from "@prisma/client";
-import { AuthedRequest, requireCustomerJwt, ownsTicket, signCustomerToken, tryDecodeCustomerJwt } from "../middleware/auth";
+import { AuthedRequest, requireCustomerJwt, ownsTicket, signCustomerToken, tryDecodeCustomerJwt, verifyShortTrackCode } from "../middleware/auth";
 import { normalizePlate, normalizePhone, isSaudiMobile, isSafeFileUrl } from "../utils/normalize";
 import { encryptField, decryptField, maskIban, cleanFileUrl, signFileUrl } from "../utils/crypto";
 import { withKeyLock } from "../utils/lock";
@@ -346,6 +346,22 @@ export function createComplaintsRouter(prisma: PrismaClient) {
       trackToken,
       tickets: tickets.map((t) => ticketDto(t, fullAccess)),
     });
+  }));
+
+  // 2.0 Exchange a short tracking code (from the WhatsApp/SMS link) for a scoped customer JWT.
+  router.post("/direct-exchange", trackLimiter, asyncHandler(async (req, res) => {
+    const ticketId = verifyShortTrackCode(String(req.body?.code || ""));
+    if (!ticketId) return res.status(401).json({ error: "Link expired or invalid" });
+    const complaint = await prisma.complaint.findUnique({
+      where: { id: ticketId },
+      include: { customer: { select: { id: true, phone: true, licensePlate: true } } },
+    });
+    if (!complaint?.customer) return res.status(401).json({ error: "Link expired or invalid" });
+    const token = signCustomerToken(
+      { customerId: complaint.customer.id, phone: complaint.customer.phone, licensePlate: complaint.customer.licensePlate, scope: "track", ticketIds: [complaint.id] },
+      "48h"
+    );
+    return res.json({ token });
   }));
 
   // 2.1 Direct 1-Click Ticket Access (via signed ?t= JWT sent in WhatsApp)
