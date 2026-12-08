@@ -1227,16 +1227,17 @@
       } catch { return "—"; }
     }
 
-    const CCTV_STAGES = { queued: "Waiting in queue", downloading: "Fetching original", analyzing: "Analyzing video", converting: "Converting to H.264 MP4 (720p)", uploading: "Saving optimized copy" };
+    const CCTV_STAGES = { queued: "Waiting in queue", downloading: "Fetching file", analyzing: "Testing codec and container", converting: "Converting to H.264 MP4 (720p)", uploading: "Saving optimized copy" };
     function cctvProgressHtml(it) {
       const p = it.processing || { stage: "queued", pct: 0 };
       const pct = p.stage === "converting" || p.stage === "uploading" ? p.pct : 0;
+      const optimizing = p.stage === "converting" || p.stage === "uploading"; // only claim "optimizing" once the format test says conversion is needed
       const steps = ["queued", "downloading", "analyzing", "converting", "uploading"];
       const dots = steps.map(s => `<span class="${steps.indexOf(s) <= steps.indexOf(p.stage) ? "text-[#C91E2F]" : "text-neutral-300"}">●</span>`).join(" ");
       return `<div class="rounded-lg bg-amber-50 border border-amber-200 p-2 space-y-1" role="status" aria-live="polite">
-        <div class="flex justify-between gap-2 font-semibold text-amber-900"><span>Optimizing for playback · ${esc(CCTV_STAGES[p.stage] || p.stage)}</span><span>${p.stage === "converting" ? pct + "%" : ""}</span></div>
+        <div class="flex justify-between gap-2 font-semibold text-amber-900"><span>${optimizing ? "Optimizing for playback" : "Checking video format"} · ${esc(CCTV_STAGES[p.stage] || p.stage)}</span><span>${p.stage === "converting" ? pct + "%" : ""}</span></div>
         <div class="h-1.5 rounded-full bg-amber-100 overflow-hidden"><div class="h-full bg-[#C91E2F] transition-all" style="width:${p.stage === "queued" ? 3 : Math.max(pct, 5)}%"></div></div>
-        <div class="flex justify-between text-[10px] text-amber-800"><span>${dots}</span><span>The original stays playable/downloadable meanwhile.</span></div>
+        <div class="flex justify-between text-[10px] text-amber-800"><span>${dots}</span><span>Files that already play everywhere are left untouched.</span></div>
       </div>`;
     }
     const cctvPollTimers = {};
